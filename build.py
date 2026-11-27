@@ -1,8 +1,13 @@
 """把 maction-system.html 加密成需要密码才能打开的 index.html。
 
 用法：
-    python build.py            # 运行后输入密码
-    MACTION_PW=xxx python build.py
+    python build.py            # 运行后输入两个密码
+    MACTION_PW=xxx MACTION_PC_PW=yyy python build.py
+
+两层密码：
+- MACTION_PW：整个页面的登入密码
+- MACTION_PC_PW：P&C 机密章节（源文件里带 data-lock="pc" 的 <section>，如佣金、资料库）
+  的第二道密码。这些章节在登入后仍然显示为锁定，输入第二道密码才解开。
 
 只把生成的 index.html 上传到 GitHub；maction-system.html（明文）已在 .gitignore 里。
 """
@@ -28,21 +33,50 @@ def b64(data: bytes) -> str:
     return base64.b64encode(data).decode()
 
 
-def main() -> None:
-    password = os.environ.get("MACTION_PW") or getpass.getpass("页面密码: ")
-    src = SRC.read_text(encoding="utf-8")
-
-    # 登录页也要显示 logo 和 favicon，从源文件里取出来
-    logo = re.search(r'class="brand-logo" src="([^"]+)"', src).group(1)
-    fav = re.search(r'<link rel="icon" type="image/png" href="([^"]+)"', src).group(1)
-
+def encrypt(password: str, plaintext: str) -> dict:
     salt = secrets.token_bytes(16)
     iv = secrets.token_bytes(12)
     key = PBKDF2HMAC(algorithm=hashes.SHA256(), length=32, salt=salt, iterations=ITERATIONS).derive(
         password.encode("utf-8")
     )
-    ct = AESGCM(key).encrypt(iv, src.encode("utf-8"), None)
-    payload = json.dumps({"s": b64(salt), "i": b64(iv), "c": b64(ct), "n": ITERATIONS})
+    ct = AESGCM(key).encrypt(iv, plaintext.encode("utf-8"), None)
+    return {"s": b64(salt), "i": b64(iv), "c": b64(ct), "n": ITERATIONS}
+
+
+def lock_pc_sections(src: str, pc_password: str) -> str:
+    """把 data-lock="pc" 的章节内容换成第二层加密的锁定卡片。"""
+    pattern = re.compile(r'(<section [^>]*data-lock="pc"[^>]*>)(.*?)(</section>)', re.S)
+    count = 0
+
+    def repl(m: re.Match) -> str:
+        nonlocal count
+        count += 1
+        open_tag, inner, close_tag = m.groups()
+        heading = re.search(r"<h2>.*?</h2>", inner, re.S)
+        payload = b64(json.dumps(encrypt(pc_password, inner)).encode("utf-8"))
+        return (
+            open_tag
+            + '\n  <span class="eyebrow">P&amp;C · 机密</span>\n  '
+            + (heading.group(0) if heading else "")
+            + PC_CARD.replace("__PAYLOAD__", payload).replace("__N__", str(count))
+            + close_tag
+        )
+
+    out = pattern.sub(repl, src)
+    print(f"P&C 锁定章节：{count} 个")
+    return out + PC_SCRIPT if count else out
+
+
+def main() -> None:
+    password = os.environ.get("MACTION_PW") or getpass.getpass("页面密码: ")
+    pc_password = os.environ.get("MACTION_PC_PW") or getpass.getpass("P&C 机密章节密码: ")
+    src = lock_pc_sections(SRC.read_text(encoding="utf-8"), pc_password)
+
+    # 登录页也要显示 logo 和 favicon，从源文件里取出来
+    logo = re.search(r'class="brand-logo" src="([^"]+)"', src).group(1)
+    fav = re.search(r'<link rel="icon" type="image/png" href="([^"]+)"', src).group(1)
+
+    payload = json.dumps(encrypt(password, src))
 
     page = TEMPLATE.replace("__FAV__", fav).replace("__LOGO__", logo).replace("__PAYLOAD__", payload)
     OUT.write_text(page, encoding="utf-8")
@@ -108,6 +142,65 @@ if(saved)unlock(saved).catch(()=>{try{sessionStorage.removeItem("maction-pw")}ca
 </script>
 </body>
 </html>
+"""
+
+PC_CARD = """
+  <div class="pc-lock" data-pc="__PAYLOAD__">
+    <form class="pc-form">
+      <b>此部分为 P&amp;C 机密资料</b>
+      <p>仅限管理层与相关同事查看。请输入 P&amp;C 密码解锁。</p>
+      <div class="pc-row">
+        <label class="pc-sr" for="pc-pw-__N__">P&amp;C 密码</label>
+        <input id="pc-pw-__N__" type="password" autocomplete="off" placeholder="P&amp;C 密码" required>
+        <button type="submit">解锁</button>
+      </div>
+      <p class="pc-err" role="alert"></p>
+    </form>
+  </div>
+"""
+
+PC_SCRIPT = """
+<style>
+.pc-lock{margin-top:16px;border:2px dashed var(--red);border-radius:12px;padding:22px;background:var(--surface-2)}
+.pc-form b{display:block;font-size:16px;font-weight:900;color:var(--red)}
+.pc-form p{margin:6px 0 0;font-size:14px;color:var(--muted)}
+.pc-row{display:flex;gap:8px;margin-top:14px;flex-wrap:wrap}
+.pc-row input{flex:1 1 200px;min-width:0;font:inherit;font-size:15px;padding:9px 12px;border:1.5px solid var(--line);border-radius:8px;background:#fff}
+.pc-row input:focus{outline:none;border-color:var(--red)}
+.pc-row button{font:inherit;font-weight:900;padding:9px 20px;border:0;border-radius:8px;background:var(--red);color:var(--gold);cursor:pointer}
+.pc-row button:disabled{opacity:.6;cursor:wait}
+.pc-err{color:var(--red)!important;min-height:1.4em}
+.pc-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+</style>
+<script>
+(function(){
+  var u=function(s){return Uint8Array.from(atob(s),function(c){return c.charCodeAt(0)})};
+  async function open(pw){
+    var locks=[].slice.call(document.querySelectorAll('.pc-lock'));
+    var done=[];
+    for(var i=0;i<locks.length;i++){
+      var P=JSON.parse(new TextDecoder().decode(u(locks[i].dataset.pc)));
+      var base=await crypto.subtle.importKey("raw",new TextEncoder().encode(pw),"PBKDF2",false,["deriveKey"]);
+      var key=await crypto.subtle.deriveKey({name:"PBKDF2",salt:u(P.s),iterations:P.n,hash:"SHA-256"},base,{name:"AES-GCM",length:256},false,["decrypt"]);
+      done.push([locks[i],new TextDecoder().decode(await crypto.subtle.decrypt({name:"AES-GCM",iv:u(P.i)},key,u(P.c)))]);
+    }
+    // only swap content once every section decrypted, so a wrong password changes nothing
+    done.forEach(function(d){d[0].closest('section').innerHTML=d[1]});
+    try{sessionStorage.setItem("maction-pc",pw)}catch(e){}
+  }
+  document.querySelectorAll('.pc-form').forEach(function(f){
+    f.addEventListener('submit',async function(e){
+      e.preventDefault();
+      var btn=f.querySelector('button'),err=f.querySelector('.pc-err');
+      btn.disabled=true;btn.textContent='验证中…';err.textContent='';
+      try{await open(f.querySelector('input').value)}
+      catch(x){btn.disabled=false;btn.textContent='解锁';err.textContent='P&C 密码不正确，请重新输入。'}
+    });
+  });
+  var saved=null;try{saved=sessionStorage.getItem("maction-pc")}catch(e){}
+  if(saved)open(saved).catch(function(){try{sessionStorage.removeItem("maction-pc")}catch(e){}});
+})();
+</script>
 """
 
 if __name__ == "__main__":
