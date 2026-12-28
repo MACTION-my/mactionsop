@@ -171,6 +171,7 @@ PC_CARD = """
 
 PC_SCRIPT = """
 <style>
+.pc-close{float:right;position:sticky;top:76px;z-index:3;background:var(--red);color:white;border:0;border-radius:8px;padding:10px 16px;cursor:pointer;font-weight:700}
 .pc-lock{margin-top:16px;border:2px dashed var(--red);border-radius:12px;padding:22px;background:var(--surface-2)}
 .pc-form b{display:block;font-size:16px;font-weight:900;color:var(--red)}
 .pc-form p{margin:6px 0 0;font-size:14px;color:var(--muted)}
@@ -185,30 +186,41 @@ PC_SCRIPT = """
 <script>
 (function(){
   var u=function(s){return Uint8Array.from(atob(s),function(c){return c.charCodeAt(0)})};
-  async function open(pw){
-    var locks=[].slice.call(document.querySelectorAll('.pc-lock'));
-    var done=[];
-    for(var i=0;i<locks.length;i++){
-      var P=JSON.parse(new TextDecoder().decode(u(locks[i].dataset.pc)));
-      var base=await crypto.subtle.importKey("raw",new TextEncoder().encode(pw),"PBKDF2",false,["deriveKey"]);
-      var key=await crypto.subtle.deriveKey({name:"PBKDF2",salt:u(P.s),iterations:P.n,hash:"SHA-256"},base,{name:"AES-GCM",length:256},false,["decrypt"]);
-      done.push([locks[i],new TextDecoder().decode(await crypto.subtle.decrypt({name:"AES-GCM",iv:u(P.i)},key,u(P.c)))]);
+  try{sessionStorage.removeItem('maction-pc')}catch(e){}
+  document.querySelectorAll('.pc-lock').forEach(function(lock){
+    const sec=lock.closest('section'), original=sec.innerHTML;
+    let generation=0;
+    function reset(){
+      generation++;
+      sec.innerHTML=original;
+      sec.querySelector('input').value='';
     }
-    // only swap content once every section decrypted, so a wrong password changes nothing
-    done.forEach(function(d){d[0].closest('section').innerHTML=d[1]});
-    try{sessionStorage.setItem("maction-pc",pw)}catch(e){}
-  }
-  document.querySelectorAll('.pc-form').forEach(function(f){
-    f.addEventListener('submit',async function(e){
+    if(sec.id==='commission'){
+      document.addEventListener('commission-lock',reset);
+      window.addEventListener('pagehide',reset);
+    }
+    sec.addEventListener('submit',async function(e){
+      const f=e.target;
+      if(!f.matches('.pc-form'))return;
       e.preventDefault();
-      var btn=f.querySelector('button'),err=f.querySelector('.pc-err');
+      const request=++generation,btn=f.querySelector('button'),err=f.querySelector('.pc-err');
       btn.disabled=true;btn.textContent='验证中…';err.textContent='';
-      try{await open(f.querySelector('input').value)}
-      catch(x){btn.disabled=false;btn.textContent='解锁';err.textContent='P&C 密码不正确，请重新输入。'}
+      try{
+        const P=JSON.parse(new TextDecoder().decode(u(f.closest('.pc-lock').dataset.pc)));
+        const input=f.querySelector('input');
+        const base=await crypto.subtle.importKey('raw',new TextEncoder().encode(input.value),'PBKDF2',false,['deriveKey']);
+        input.value='';
+        const key=await crypto.subtle.deriveKey({name:'PBKDF2',salt:u(P.s),iterations:P.n,hash:'SHA-256'},base,{name:'AES-GCM',length:256},false,['decrypt']);
+        const html=new TextDecoder().decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:u(P.i)},key,u(P.c)));
+        if(request!==generation)return;
+        sec.innerHTML=html;
+        const close=document.createElement('button');
+        close.type='button';close.className='pc-close';close.textContent='立即上锁';
+        close.onclick=()=>{reset();sec.querySelector('input').focus()};
+        sec.prepend(close);
+      }catch(x){btn.disabled=false;btn.textContent='解锁';err.textContent='P&C 密码不正确，请重新输入。'}
     });
   });
-  var saved=null;try{saved=sessionStorage.getItem("maction-pc")}catch(e){}
-  if(saved)open(saved).catch(function(){try{sessionStorage.removeItem("maction-pc")}catch(e){}});
 })();
 </script>
 """
