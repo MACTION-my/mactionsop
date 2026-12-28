@@ -112,11 +112,11 @@ body{background:#f7f5f2;min-height:100%;height:auto;padding:24px 16px}
 .box{background:white;border-color:#e8e4e1;border-top-color:#c71424;box-shadow:0 16px 48px #38211b0d;max-width:408px;padding:clamp(22px,6vw,36px)}
 .box button{background:#c71424;color:white}
 .box input:focus-visible{outline:3px solid #ffe4df;outline-offset:2px}
-body{background:linear-gradient(125deg,#132f40 0 45%,#174653 45% 64%,#185660 64%);color:#142c3b}
+body{background:linear-gradient(120deg,#fff 0 52%,#fff1f2 52% 74%,#ffe4e8 74%);color:#242124}
 .box{border:0;border-radius:22px;box-shadow:0 20px 60px #061d2f33}
-.box .tag{color:#115954;background:#d9f2ec;border-radius:6px;padding:5px 12px}
-.box button{background:#106762}
-.box input:focus{border-color:#106762;outline:3px solid #dcf5ef}
+.box .tag{color:#ac0015;background:#ffedef;border-radius:6px;padding:5px 12px}
+.box button{background:#d50019}
+.box input:focus{border-color:#d50019;outline:3px solid #ffe0e5}
 </style>
 </head>
 <body>
