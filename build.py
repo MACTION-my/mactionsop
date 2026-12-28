@@ -90,6 +90,7 @@ TEMPLATE = """<!doctype html>
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="robots" content="noindex,nofollow">
 <title>Maction 企业运营系统</title>
+<link rel="icon" href="favicon.ico" sizes="64x64">
 <link rel="icon" type="image/png" href="__FAV__">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@400;700;900&display=swap">
 <style>
@@ -107,6 +108,10 @@ button{width:100%;margin-top:14px;font:inherit;font-size:16px;font-weight:900;pa
 button:disabled{opacity:.6;cursor:wait}
 .err{min-height:1.5em;margin:10px 0 0;font-size:13px;color:var(--red)}
 .foot{margin-top:18px;font-size:12px;color:var(--muted);text-align:center}
+body{background:#f7f5f2;min-height:100%;height:auto;padding:24px 16px}
+.box{background:white;border-color:#e8e4e1;border-top-color:#c71424;box-shadow:0 16px 48px #38211b0d;max-width:408px;padding:clamp(22px,6vw,36px)}
+.box button{background:#c71424;color:white}
+.box input:focus-visible{outline:3px solid #ffe4df;outline-offset:2px}
 </style>
 </head>
 <body>
